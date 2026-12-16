@@ -24,9 +24,15 @@ func mlServiceURL() string {
 // gateway request indefinitely.
 var mlClient = &http.Client{Timeout: 20 * time.Second}
 
-// What the Chrome extension sends to Go
+// What the Chrome extension sends to Go.
+//
+// Privacy-preserving path: the extension extracts the 16-feature vector locally
+// and sends `features` only (raw page HTML never leaves the device). The legacy
+// `dom_content` path is still accepted as a fallback for older clients, where
+// the ML service extracts features server-side.
 type AnalysisRequest struct {
     URL        string                 `json:"url" binding:"required"`
+    Features   map[string]interface{} `json:"features"`
     DOMContent string                 `json:"dom_content"`
     Metadata   map[string]interface{} `json:"metadata"`
 }
@@ -48,10 +54,16 @@ type PythonMLResponse struct {
 
 // Function to call your Python ML service
 func forwardToMLService(data AnalysisRequest) (*AnalysisResponse, error) {
-    // 1. Translate Go Request -> Python Expected JSON ("dom_content" -> "html")
-    mlPayload := map[string]string{
-        "url":  data.URL,
-        "html": data.DOMContent,
+    // 1. Build the ML payload. Prefer the locally-extracted feature vector
+    //    (privacy-preserving); fall back to forwarding raw HTML for legacy
+    //    clients so the ML service can extract features server-side.
+    mlPayload := map[string]interface{}{
+        "url": data.URL,
+    }
+    if len(data.Features) > 0 {
+        mlPayload["features"] = data.Features
+    } else {
+        mlPayload["html"] = data.DOMContent
     }
 
     jsonData, err := json.Marshal(mlPayload)

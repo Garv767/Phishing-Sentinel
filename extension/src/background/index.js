@@ -1,6 +1,21 @@
 // Use HTTPS for Render.com to avoid Mixed Content or connection errors
 const API_ENDPOINT = 'https://phishing-sentinel-api-service.onrender.com/api/analyze';
 
+// Initialize privacy-preserving defaults on install without clobbering any
+// choices the user has already made.
+chrome.runtime.onInstalled.addListener(async () => {
+    const current = await chrome.storage.local.get([
+        'sentinel_enabled',
+        'sentinel_privacy_mode',
+    ]);
+    const defaults = {};
+    if (current.sentinel_enabled === undefined) defaults.sentinel_enabled = true;
+    if (current.sentinel_privacy_mode === undefined) defaults.sentinel_privacy_mode = 'standard';
+    if (Object.keys(defaults).length) {
+        await chrome.storage.local.set(defaults);
+    }
+});
+
 // 1. Listen for Token Sync from Dashboard (External)
 chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => {
     if (request.type === "SYNC_TOKEN") {

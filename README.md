@@ -24,7 +24,7 @@ Phishing Sentinel protects users from sophisticated phishing attacks by analyzin
 - **Real-Time Observation Log** — A live React dashboard polls the Go backend to surface active threats, scan history, and per-user security statistics.
 - **Context-Isolated Sessions** — JWT-authenticated API ensures every user sees only their own scan history and statistics.
 - **Cross-Context Token Sync** — The dashboard pushes auth tokens to the Chrome Extension via `externally_connectable`, enabling seamless single-login across both surfaces.
-- **Edge-First Privacy** — DOM extraction happens locally in the browser extension before being forwarded; raw page content never persists beyond the analysis request.
+- **Edge-First Privacy** — The extension extracts a 16-value numeric feature vector **on your device**; the raw page HTML never leaves the browser. A **Strict mode** reduces the transmitted URL to its origin. See [`PRIVACY.md`](PRIVACY.md).
 - **Interactive Demo** — Unauthenticated visitors can simulate a full phishing interception and view mock analytics without creating an account.
 
 ---
@@ -70,18 +70,19 @@ Browser Tab
     │
     ▼
 Chrome Extension (Content Script)
-  → Extracts URL + DOM metadata locally
+  → Extracts the 16-feature vector LOCALLY (features.js)
+  → Sends only features + URL (raw HTML never leaves the device)
     │
     ▼
 Go API Gateway :8080  (/api/analyze)
   → Validates JWT
-  → Forwards payload to ML service
+  → Forwards features to ML service
   → Persists result to Supabase
   → Returns verdict to extension
     │
     ▼
 Python FastAPI ML Service :8000  (/analyze)
-  → Runs preprocess.py (feature extraction)
+  → Uses client features directly (or preprocess.py as a legacy fallback)
   → Inference via Balanced Random Forest
   → Returns { verdict, phishing_probability, analyzed_features }
     │
@@ -190,14 +191,24 @@ The `Demo` component is self-contained and manages its own state. It renders as 
 
 ### Example: `POST /api/analyze`
 
-**Request**
+**Request** (privacy-preserving: client-extracted features)
 ```json
 {
   "url": "https://secure-login.paypa1.com/verify",
-  "dom_content": "<html>...</html>",
-  "metadata": {}
+  "features": {
+    "url_length": 41, "has_ip": 0, "has_at_symbol": 0, "num_hyphens": 1,
+    "num_subdomains": 1, "url_entropy": 4.1, "num_digits": 1, "num_parameters": 0,
+    "has_sensitive_words": 1, "has_password_field": 1, "has_hidden_iframe": 0,
+    "suspicious_form_action": 1, "script_to_content_ratio": 0.4,
+    "external_link_ratio": 0.6, "empty_links_ratio": 0.2, "num_input_fields": 2
+  },
+  "metadata": { "privacy_mode": "standard" }
 }
 ```
+
+> Legacy clients may instead send `"dom_content": "<html>...</html>"`, in which
+> case the ML service extracts the features server-side. New clients send
+> `features` and the raw HTML never leaves the browser.
 
 **Response**
 ```json

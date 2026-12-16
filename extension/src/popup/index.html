@@ -97,6 +97,49 @@
       background: white;
       color: black;
     }
+    .settings {
+      border-top: 1px solid #222;
+      padding: 16px;
+    }
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .setting-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .setting-hint {
+      font-size: 10px;
+      color: #888;
+      line-height: 1.4;
+      margin: -6px 0 14px 0;
+    }
+    /* Toggle switch */
+    .switch { position: relative; width: 40px; height: 22px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background: #333; border: 1px solid #444; transition: 0.2s; border-radius: 22px;
+    }
+    .slider:before {
+      position: absolute; content: ""; height: 14px; width: 14px;
+      left: 3px; bottom: 3px; background: #888; transition: 0.2s; border-radius: 50%;
+    }
+    input:checked + .slider { background: #052e16; border-color: #15803d; }
+    input:checked + .slider:before { transform: translateX(18px); background: #4ade80; }
+    select {
+      background: #111; color: #fff; border: 1px solid #444;
+      font-family: 'DM Sans', sans-serif; font-size: 11px; padding: 4px 6px;
+    }
+    .privacy-link {
+      font-size: 10px; color: #4ade80; text-decoration: none;
+    }
+    .privacy-link:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -117,6 +160,31 @@
       <div class="stat-label">Trust</div>
       <div class="stat-value" id="trust-score">--%</div>
     </div>
+  </div>
+
+  <div class="settings">
+    <div class="setting-row">
+      <span class="setting-label">Protection</span>
+      <label class="switch">
+        <input type="checkbox" id="toggle-enabled" checked>
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="setting-row">
+      <span class="setting-label">Privacy mode</span>
+      <select id="privacy-mode">
+        <option value="standard">Standard</option>
+        <option value="strict">Strict</option>
+      </select>
+    </div>
+    <p class="setting-hint" id="privacy-hint">
+      Pages are analyzed on your device — only a 16-value score vector is sent,
+      never the page content.
+    </p>
+
+    <a href="https://github.com/Garv767/Phishing-Sentinel/blob/main/PRIVACY.md"
+       target="_blank" class="privacy-link">What data leaves my browser? →</a>
   </div>
 
   <div class="container">
