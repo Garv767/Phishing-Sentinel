@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, RefreshCw, ExternalLink } from 'lucide-react';
 import ThemeToggle from '../../components/ThemeToggle';
+import ApiKeys from '../../components/ApiKeys';
 import CONFIG from '../../config';
 
 const API_BASE = CONFIG.API_BASE_URL;
@@ -165,6 +166,9 @@ function Dashboard() {
             </table>
           </div>
         </div>
+
+        {/* API key management */}
+        <ApiKeys />
       </div>
     </div>
   );
