@@ -35,7 +35,10 @@ async function performSecurityScan() {
         }
 
         // 3. Handle Threat Detection
-        if (result && result.is_spoof && result.confidence_score > 0.7) {
+        // confidence_score is a percentage (0-100). The ML service already applies
+        // the 70% phishing threshold when setting is_spoof, so we gate on is_spoof
+        // and keep a numeric guard on the same 70% scale (not 0.7).
+        if (result && result.is_spoof && result.confidence_score >= 70) {
             showAlertOverlay(result);
         }
     });

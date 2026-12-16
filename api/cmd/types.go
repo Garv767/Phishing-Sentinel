@@ -4,9 +4,25 @@ package main
 import (
     "bytes"
     "encoding/json"
+    "fmt"
     "io"
     "net/http"
+    "os"
+    "time"
 )
+
+// mlServiceURL resolves the ML inference endpoint from the environment so it is
+// not hardcoded. Falls back to the hosted Render instance.
+func mlServiceURL() string {
+    if v := os.Getenv("ML_SERVICE_URL"); v != "" {
+        return v
+    }
+    return "https://phishing-sentinel-ml-service.onrender.com/analyze"
+}
+
+// mlClient has a bounded timeout so a slow/cold ML service does not hang the
+// gateway request indefinitely.
+var mlClient = &http.Client{Timeout: 20 * time.Second}
 
 // What the Chrome extension sends to Go
 type AnalysisRequest struct {
@@ -43,8 +59,7 @@ func forwardToMLService(data AnalysisRequest) (*AnalysisResponse, error) {
         return nil, err
     }
 
-    // Assuming your Python FastAPI server runs on port 8000
-    resp, err := http.Post("https://phishing-sentinel-ml-service.onrender.com/analyze", "application/json", bytes.NewBuffer(jsonData))
+    resp, err := mlClient.Post(mlServiceURL(), "application/json", bytes.NewBuffer(jsonData))
     if err != nil {
         return nil, err
     }
@@ -55,35 +70,98 @@ func forwardToMLService(data AnalysisRequest) (*AnalysisResponse, error) {
         return nil, err
     }
 
+    if resp.StatusCode != http.StatusOK {
+        return nil, fmt.Errorf("ml service returned status %d: %s", resp.StatusCode, string(body))
+    }
+
     // 2. Parse the exact Python response
     var pyResp PythonMLResponse
     if err := json.Unmarshal(body, &pyResp); err != nil {
-        return nil, err
+        return nil, fmt.Errorf("decoding ml response: %w", err)
     }
-
-    // 3. Translate Python Response -> Go Expected Struct for Database Logging
-    //
-    // Threat level is derived from the model's phishing probability score,
-    // independent of the binary Verdict label:
-    //   < 40  → "Low"    (likely legitimate, negligible risk)
-    //   < 70  → "Medium" (suspicious, warrants caution)
-    //   >= 70 → "High"   (high-confidence phishing, block triggered)
-    threatLevel := func(p float64) string {
-        switch {
-        case p >= 70:
-            return "High"
-        case p >= 40:
-            return "Medium"
-        default:
-            return "Low"
-        }
-    }(pyResp.PhishingProbability)
 
     result := AnalysisResponse{
         IsSpoof:         pyResp.Verdict == "Phishing",
         ConfidenceScore: pyResp.PhishingProbability,
-        ThreatLevel:     threatLevel,
+        ThreatLevel:     deriveThreatLevel(pyResp.PhishingProbability),
+        Anomalies:       deriveAnomalies(pyResp.AnalyzedFeatures),
     }
 
     return &result, nil
+}
+
+// deriveThreatLevel maps the model's phishing probability (0-100) to a tier,
+// independent of the binary Verdict label:
+//
+//	< 40  -> "Low"    (likely legitimate, negligible risk)
+//	< 70  -> "Medium" (suspicious, warrants caution)
+//	>= 70 -> "High"   (high-confidence phishing, block triggered)
+func deriveThreatLevel(p float64) string {
+    switch {
+    case p >= 70:
+        return "High"
+    case p >= 40:
+        return "Medium"
+    default:
+        return "Low"
+    }
+}
+
+// asFloat coerces a JSON-decoded feature value (which may arrive as float64,
+// int, or bool) into a float64 for threshold comparisons.
+func asFloat(v interface{}) float64 {
+    switch n := v.(type) {
+    case float64:
+        return n
+    case int:
+        return float64(n)
+    case bool:
+        if n {
+            return 1
+        }
+        return 0
+    }
+    return 0
+}
+
+// deriveAnomalies turns the ML service's raw feature map into a human-readable
+// list of the specific signals that contributed to the verdict. This is what
+// the extension overlay and dashboard surface to the user, instead of a blank
+// "detected_anomalies" array.
+func deriveAnomalies(features map[string]interface{}) []string {
+    anomalies := make([]string, 0, 6)
+    if features == nil {
+        return anomalies
+    }
+
+    flag := func(key, label string) {
+        if asFloat(features[key]) >= 1 {
+            anomalies = append(anomalies, label)
+        }
+    }
+
+    flag("has_ip", "IP address used in place of a hostname")
+    flag("has_at_symbol", "'@' symbol in URL (credential obfuscation)")
+    flag("has_sensitive_words", "Sensitive keywords in URL (login/verify/secure)")
+    flag("has_password_field", "Password field present on page")
+    flag("has_hidden_iframe", "Hidden iframe detected")
+    flag("suspicious_form_action", "Form submits to a cross-domain host")
+
+    if asFloat(features["num_subdomains"]) >= 3 {
+        anomalies = append(anomalies, "Excessive subdomain nesting")
+    }
+    if asFloat(features["url_length"]) > 75 {
+        anomalies = append(anomalies, "Unusually long URL")
+    }
+    if asFloat(features["external_link_ratio"]) > 0.5 {
+        anomalies = append(anomalies, "High ratio of external links")
+    }
+    if asFloat(features["empty_links_ratio"]) > 0.5 {
+        anomalies = append(anomalies, "Many empty/placeholder links")
+    }
+    if asFloat(features["script_to_content_ratio"]) > 2 {
+        anomalies = append(anomalies, "High script-to-content ratio")
+    }
+
+    return anomalies
 }
