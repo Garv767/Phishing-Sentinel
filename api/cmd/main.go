@@ -324,6 +324,19 @@ func main() {
 				Find(&userLogs)
 			c.JSON(200, userLogs)
 		})
+
+		// API key management (used by the dashboard)
+		api.POST("/keys", handleCreateKey)
+		api.GET("/keys", handleListKeys)
+		api.DELETE("/keys/:id", handleRevokeKey)
+	}
+
+	// Public programmatic API (API-as-a-service): authenticated with an API key
+	// (X-API-Key header) and rate-limited per plan tier. See BUSINESS.md.
+	v1 := r.Group("/v1")
+	v1.Use(APIKeyMiddleware())
+	{
+		v1.POST("/analyze", handleAnalyze)
 	}
 
 	// Use Render's PORT

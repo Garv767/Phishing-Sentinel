@@ -185,9 +185,17 @@ The `Demo` component is self-contained and manages its own state. It renders as 
 | `POST` | `/register` | No | Create a new user account |
 | `POST` | `/login` | No | Authenticate and receive a JWT |
 | `GET` | `/health` | No | Service health check |
-| `POST` | `/api/analyze` | JWT | Submit URL + DOM for ML analysis |
+| `POST` | `/api/analyze` | JWT | Submit URL + features (or DOM) for ML analysis |
 | `GET` | `/api/stats` | JWT | Fetch per-user scan statistics |
-| `GET` | `/api/logs` | JWT | Fetch paginated scan history (newest first) |
+| `GET` | `/api/logs` | JWT | Fetch scan history (newest first) |
+| `POST` | `/api/keys` | JWT | Create an API key (plaintext returned once) |
+| `GET` | `/api/keys` | JWT | List your API keys |
+| `DELETE` | `/api/keys/:id` | JWT | Revoke an API key |
+| `POST` | `/v1/analyze` | API key | Public programmatic analysis (`X-API-Key`, rate-limited per tier) |
+
+> The `/v1` API and its tiers are described in [`BUSINESS.md`](BUSINESS.md).
+> Authenticate with `X-API-Key`; exceeding your tier's rate limit returns `429`
+> with a `Retry-After` header.
 
 ### Example: `POST /api/analyze`
 
