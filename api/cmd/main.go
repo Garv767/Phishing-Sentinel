@@ -87,6 +87,46 @@ func handleStats(c *gin.Context) {
 	})
 }
 
+func handleGetProfile(c *gin.Context) {
+	userID, _ := c.Get("userID")
+
+	var user internal.User
+	if err := db.First(&user, userID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"email": user.Email,
+		"name":  user.Name,
+	})
+}
+
+func handleUpdateProfile(c *gin.Context) {
+	userID, _ := c.Get("userID")
+
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid input"})
+		return
+	}
+
+	name := strings.TrimSpace(req.Name)
+	if len(name) > 80 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Name too long (max 80 characters)"})
+		return
+	}
+
+	if err := db.Model(&internal.User{}).Where("id = ?", userID).Update("name", name).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not update profile"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"name": name})
+}
+
 func handleAnalyze(c *gin.Context) {
 	userID, _ := c.Get("userID")
 
@@ -324,6 +364,10 @@ func main() {
 				Find(&userLogs)
 			c.JSON(200, userLogs)
 		})
+
+		// User profile
+		api.GET("/profile", handleGetProfile)
+		api.PUT("/profile", handleUpdateProfile)
 
 		// API key management (used by the dashboard)
 		api.POST("/keys", handleCreateKey)

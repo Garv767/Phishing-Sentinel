@@ -6,6 +6,7 @@ import "time"
 type User struct {
     ID       uint   `gorm:"primaryKey" json:"id"`
     Email    string `gorm:"unique;not null" json:"email"`
+    Name     string `json:"name"`
     Password string `json:"-"` // Never return password in JSON
     Scans    []ScanLog
 }
