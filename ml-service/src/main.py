@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from typing import Optional, Dict, Any
 import uvicorn
 import joblib
 import pandas as pd
@@ -9,6 +10,14 @@ import os
 import time
 from datetime import datetime
 from preprocess import extract_url_features, extract_dom_features
+
+# Exact feature order the model was trained on.
+FEATURE_ORDER = [
+    'url_length', 'has_ip', 'has_at_symbol', 'num_hyphens', 'num_subdomains',
+    'url_entropy', 'num_digits', 'num_parameters', 'has_sensitive_words',
+    'has_password_field', 'has_hidden_iframe', 'suspicious_form_action',
+    'script_to_content_ratio', 'external_link_ratio', 'empty_links_ratio', 'num_input_fields'
+]
 
 app = FastAPI(title="Phishing Sentinel API V2")
 
@@ -40,7 +49,11 @@ except FileNotFoundError:
 
 class AnalyzePayload(BaseModel):
     url: str
-    html: str
+    # Privacy-preserving path: the client extracts features on-device and sends
+    # them directly, so no raw page HTML is transmitted. `html` remains optional
+    # for legacy clients, where features are extracted server-side.
+    features: Optional[Dict[str, Any]] = None
+    html: Optional[str] = None
 
 @app.get("/health")
 def health_check():
@@ -55,34 +68,28 @@ async def analyze_page(payload: AnalyzePayload):
     if model is None:
         raise HTTPException(status_code=500, detail="Model not loaded on server")
         
-    if not payload.url or not payload.html:
-        raise HTTPException(status_code=400, detail="Missing URL or HTML content")
-        
+    if not payload.url:
+        raise HTTPException(status_code=400, detail="Missing URL")
+
     url = payload.url
-    html_content = payload.html
-    
-    # 1. Extract the upgraded URL features
-    url_feats = extract_url_features(url)
-    
-    # 2. Extract the upgraded DOM features
-    with tempfile.NamedTemporaryFile(delete=False, mode='w', encoding='utf-8') as temp_file:
-        temp_file.write(html_content)
-        temp_path = temp_file.name
-        
-    dom_feats = extract_dom_features(temp_path, url)
-    os.remove(temp_path) 
-    
-    # 3. Combine and format matching the exact v2 training sequence
-    combined_features = {**url_feats, **dom_feats}
-    
-    feature_order = [
-        'url_length', 'has_ip', 'has_at_symbol', 'num_hyphens', 'num_subdomains',
-        'url_entropy', 'num_digits', 'num_parameters', 'has_sensitive_words',
-        'has_password_field', 'has_hidden_iframe', 'suspicious_form_action', 
-        'script_to_content_ratio', 'external_link_ratio', 'empty_links_ratio', 'num_input_fields'
-    ]
-    
-    df_features = pd.DataFrame([combined_features], columns=feature_order)
+
+    if payload.features:
+        # Privacy-preserving path: features already extracted on the client.
+        combined_features = payload.features
+    elif payload.html:
+        # Legacy path: extract features from raw HTML server-side.
+        url_feats = extract_url_features(url)
+        with tempfile.NamedTemporaryFile(delete=False, mode='w', encoding='utf-8') as temp_file:
+            temp_file.write(payload.html)
+            temp_path = temp_file.name
+        dom_feats = extract_dom_features(temp_path, url)
+        os.remove(temp_path)
+        combined_features = {**url_feats, **dom_feats}
+    else:
+        raise HTTPException(status_code=400, detail="Provide either 'features' or 'html'")
+
+    # Enforce the exact training column order; fill any missing feature with 0.
+    df_features = pd.DataFrame([combined_features]).reindex(columns=FEATURE_ORDER, fill_value=0)
     
     # 4. Predict
     prediction = model.predict(df_features)[0]

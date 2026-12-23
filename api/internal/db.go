@@ -13,6 +13,6 @@ func InitDB(dsn string) *gorm.DB {
 	}
 
 	// Auto-migrate the schema
-	db.AutoMigrate(&User{}, &ScanLog{})
+	db.AutoMigrate(&User{}, &ScanLog{}, &APIKey{})
 	return db
 }

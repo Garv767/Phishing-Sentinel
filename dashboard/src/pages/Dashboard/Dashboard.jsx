@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, RefreshCw, ExternalLink } from 'lucide-react';
+import { RefreshCw, ExternalLink } from 'lucide-react';
 import ThemeToggle from '../../components/ThemeToggle';
+import ApiKeys from '../../components/ApiKeys';
+import ProfileMenu from '../../components/ProfileMenu';
 import CONFIG from '../../config';
 
 const API_BASE = CONFIG.API_BASE_URL;
@@ -103,15 +105,13 @@ function Dashboard() {
             <h1 className="text-2xl md:text-3xl font-black tracking-widest uppercase">Sentinel</h1>
           </div>
           
-          <div className="flex items-center gap-3 w-full md:w-auto overflow-x-auto pb-2 md:pb-0">
+          <div className="flex items-center gap-3 w-full md:w-auto justify-end">
             <ThemeToggle />
             <div className="px-4 py-2 border border-black dark:border-[#444] bg-gray-50 dark:bg-[#0a0a0a] flex items-center gap-2 shrink-0">
               <div className={`w-2 h-2 ${loading ? 'bg-yellow-500' : 'bg-green-500'}`}></div>
               <span className="text-xs font-bold uppercase tracking-widest">{loading ? 'Syncing' : 'Online'}</span>
             </div>
-            <button onClick={handleLogout} className="px-4 py-2 border border-black dark:border-white text-black dark:text-white hover:bg-black hover:text-white dark:hover:bg-white dark:hover:text-black transition-all text-xs font-bold uppercase tracking-widest flex items-center gap-2 shrink-0">
-              <LogOut className="w-3 h-3" /> Exit
-            </button>
+            <ProfileMenu onLogout={handleLogout} />
           </div>
         </header>
 
@@ -165,6 +165,9 @@ function Dashboard() {
             </table>
           </div>
         </div>
+
+        {/* API key management */}
+        <ApiKeys />
       </div>
     </div>
   );

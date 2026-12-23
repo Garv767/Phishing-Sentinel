@@ -5,25 +5,43 @@
  */
 
 async function performSecurityScan() {
-    console.log("[Sentinel] Initiating DOM Security Scan...");
+    // 1. Respect user settings: master on/off and privacy mode.
+    const settings = await chrome.storage.local.get([
+        "sentinel_enabled",
+        "sentinel_privacy_mode",
+    ]);
+    if (settings.sentinel_enabled === false) {
+        console.log("[Sentinel] Scanning is disabled in settings.");
+        return;
+    }
+    const privacyMode = settings.sentinel_privacy_mode || "standard";
 
-    // 1. Extract Structural Metadata (DNA)
-    const domData = {
-        url: window.location.href,
-        dom_content: document.documentElement.innerHTML,
+    console.log("[Sentinel] Initiating on-device feature extraction...");
+
+    // 2. Extract the 16-feature vector LOCALLY. The raw page HTML never leaves
+    //    the device — only these numeric features are sent. See PRIVACY.md.
+    if (!window.SentinelFeatures) {
+        console.error("[Sentinel] Feature extractor not loaded.");
+        return;
+    }
+    const extracted = window.SentinelFeatures.extract();
+
+    // In strict mode, strip the path + query so only the origin is transmitted.
+    const reportUrl =
+        privacyMode === "strict" ? window.location.origin : extracted.url;
+
+    const payload = {
+        url: reportUrl,
+        features: extracted.features,
         metadata: {
-            title: document.title,
-            scripts: document.getElementsByTagName('script').length,
-            iframes: document.getElementsByTagName('iframe').length,
-            forms: document.getElementsByTagName('form').length,
-            inputs: document.getElementsByTagName('input').length,
-            timestamp: new Date().toISOString()
-        }
+            privacy_mode: privacyMode,
+            timestamp: new Date().toISOString(),
+        },
     };
 
-    // 2. Send Message to Background Script
-    // Background scripts have elevated privileges and can fetch from localhost without prompts.
-    chrome.runtime.sendMessage({ type: "PERFORM_SCAN", data: domData }, (result) => {
+    // 3. Send Message to Background Script
+    // Background scripts have elevated privileges and can fetch cross-origin.
+    chrome.runtime.sendMessage({ type: "PERFORM_SCAN", data: payload }, (result) => {
         if (chrome.runtime.lastError) {
             console.error("[Sentinel] Messaging error:", chrome.runtime.lastError);
             return chrome.runtime.lastError;
@@ -35,7 +53,10 @@ async function performSecurityScan() {
         }
 
         // 3. Handle Threat Detection
-        if (result && result.is_spoof && result.confidence_score > 0.7) {
+        // confidence_score is a percentage (0-100). The ML service already applies
+        // the 70% phishing threshold when setting is_spoof, so we gate on is_spoof
+        // and keep a numeric guard on the same 70% scale (not 0.7).
+        if (result && result.is_spoof && result.confidence_score >= 70) {
             showAlertOverlay(result);
         }
     });
